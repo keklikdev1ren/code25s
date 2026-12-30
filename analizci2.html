@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Örüntü ve Tahmin Analizi v2</title>
+<script src="https://www.gstatic.com/firebasejs/8.6.8/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.6.8/firebase-firestore.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@3.7.1/dist/chart.min.js"></script>
+<style>
+:root{--ink:#17212b;--mut:#64707d;--bg:#eceff3;--card:#fff;--ln:#d5dbe2;--ac:#0f6b66;--ac2:#b4530a;--ok:#1f7a45;--bad:#b42318}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);padding:12px;max-width:760px;margin:0 auto;line-height:1.45}
+h1{font-size:22px;margin:4px 0 2px}.sub{color:var(--mut);font-size:13px;margin-bottom:12px}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:6px;padding:12px;margin:10px 0}
+h2{font-size:15px;margin-bottom:8px}h3{font-size:14px;margin:0 0 4px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button,select{font:inherit;font-size:14px;padding:8px 12px;border:1px solid var(--ln);background:#fff;border-radius:6px;color:var(--ink)}
+button{cursor:pointer}button.p{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}
+button.tab{flex:1;border-radius:0;border-color:var(--ln)}button.tab.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.tabs{display:flex}.tabs button:first-child{border-radius:6px 0 0 6px}.tabs button:last-child{border-radius:0 6px 6px 0}
+.vl{max-height:260px;overflow:auto;border:1px solid var(--ln);border-radius:6px}
+.vi{display:flex;gap:10px;align-items:flex-start;padding:9px 10px;border-bottom:1px solid var(--bg);font-size:14px}
+.vi input{margin-top:4px;width:18px;height:18px;flex:none}.vi small{display:block;color:var(--mut);font-size:12px}
+.set{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.set label{font-size:12px;color:var(--mut);display:block}.set select{width:100%}
+.big{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--ac)}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;font-size:13px;margin:8px 0}.kv b{font-variant-numeric:tabular-nums}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:10px;border:1px solid}
+.good{color:var(--ok);border-color:var(--ok)}.mid{color:var(--ac2);border-color:var(--ac2)}.bad{color:var(--bad);border-color:var(--bad)}
+.ch{position:relative;height:210px;margin:8px 0}
+.bar{height:8px;background:var(--bg);border-radius:4px;overflow:hidden;margin:3px 0}.bar i{display:block;height:100%;background:var(--ac)}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px 4px;border-bottom:1px solid var(--bg);text-align:left;vertical-align:top}th{color:var(--mut);font-weight:600}
+.note{font-size:12px;color:var(--mut);margin-top:6px}.pt li{margin:3px 0 3px 16px;font-size:13px}
+input[type=text],input[type=number],input:not([type]){font:inherit;font-size:14px;padding:8px;border:1px solid var(--ln);border-radius:6px;min-width:0}#q,#kw{flex:1;width:100%}details summary{cursor:pointer;font-size:13px;color:var(--ac);margin:6px 0}
+</style>
+</head>
+<body>
+<h1>Örüntü ve Tahmin Analizi</h1>
+<div class="sub" id="st">Veriler yükleniyor…</div>
+
+<div class="card">
+<h2>Analize dahil edilecek değişkenler <span id="cnt" style="color:var(--mut);font-weight:400"></span></h2>
+<div class="row" style="margin-bottom:8px"><button onclick="pick('top')">İlk 5</button><button onclick="pick('all')">Hepsi</button><button onclick="pick('none')">Hiçbiri</button></div>
+<div class="vl" id="vl"></div>
+<div class="note">Girdisi olmayan değişkenler listelenmez. En çok girdisi olan en üstte.</div>
+</div>
+
+<div class="tabs"><button class="tab on" id="t-pred" onclick="tabTo('pred')">Tahmin</button><button class="tab" id="t-patt" onclick="tabTo('patt')">Örüntü</button><button class="tab" id="t-dev" onclick="tabTo('dev')">Sapmalar</button><button class="tab" id="t-rel" onclick="tabTo('rel')">İlişkiler</button></div>
+
+<div class="card">
+<div class="set">
+<div><label>Hedef / odak değişken</label><select id="tg"></select></div>
+<div id="w-md"><label>Tahmin modu</label><select id="md"><option value="auto">Otomatik: en iyi modeli kendi seçer ve gelişir</option><option value="one">Seçili hepsiyle → hedefin yarını</option><option value="each">Seçili hepsiyle → her birinin yarını</option><option value="self">Yalnızca hedefin kendi geçmişiyle</option></select></div>
+<div id="w-lg"><label>Kaç gün geriye bakılsın</label><select id="lg"><option>1</option><option selected>2</option><option>3</option><option>7</option></select></div>
+<div id="w-lm"><label>Aşırı uyum freni</label><select id="lm"><option value="1">Düşük</option><option value="10" selected>Orta</option><option value="50">Yüksek</option><option value="200">Çok yüksek</option></select></div>
+<div id="w-kd"><label>Model türü (manuel modlarda)</label><select id="kd"><option value="ridge">Doğrusal (ridge)</option><option value="gbm">Karar ağacı topluluğu</option></select></div><div><label>Zaman ölçeği</label><select id="sc"><option value="1">Günlük</option><option value="7">Haftalık</option></select></div>
+</div>
+<div class="row" style="margin-top:8px" id="w-wk"><label style="font-size:14px"><input type="checkbox" id="wk" checked> Hafta günü etkisini ekle</label></div>
+<button class="p" style="width:100%;margin-top:10px" onclick="run()">Analiz et</button>
+</div>
+
+<div id="out"></div>
+<div id="fc"></div>
+<div class="card" id="tools"><h2>Araçlar</h2>
+<h3>Hedefler ve seriler</h3><div class="row"><select id="gs" style="flex:1;min-width:0"></select><select id="go"><option>≥</option><option>≤</option></select><input id="gv" type="number" step="any" style="width:80px"><button onclick="addGoal()">Ekle</button></div><div id="gl"></div>
+<h3 style="margin-top:14px">Anahtar kelime serisi</h3><div class="row"><input id="kw" placeholder="örn: spor, kahve"><button onclick="addKw()">Seri ekle</button></div><div class="note">Metin girdilerinde ve görevlerde geçen kelimeyi günlük sayıya çevirip analize ekler.</div>
+<h3 style="margin-top:14px">Metinlerde ara</h3><input id="q" oninput="search()" placeholder="En az 2 harf"><div id="qr"></div>
+<h3 style="margin-top:14px">Dışa aktar (şifreli)</h3><div class="row"><button onclick="exp('json')">JSON (her şey)</button><button onclick="exp('csv')">CSV (günlük tablo)</button><button onclick="exp('txt')">Analiz raporu (.txt)</button></div><div class="note">JSON: tüm koleksiyonlar, seriler, hedefler, kayıtlı tahminler ve son analiz sonuçları.</div></div>
+
+<script>
+firebase.initializeApp({apiKey:"AIzaSyAIGzwmEB9F7K7KQzsEU5etVWejZ3oSluc",authDomain:"paralayici.firebaseapp.com",projectId:"paralayici",storageBucket:"paralayici.firebasestorage.app",messagingSenderId:"980843550614",appId:"1:980843550614:web:93dd5bda4ddc377b20efb7"});
+const db=firebase.firestore(),$=id=>document.getElementById(id),pad=n=>String(n).padStart(2,'0'),dsOf=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`,pd=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)},addD=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return dsOf(d)},T=()=>dsOf(new Date(Date.now()-3*3600*1000)),wd=s=>(pd(s).getDay()+6)%7,WD=['Pzt','Sal','Çar','Per','Cum','Cmt','Paz'],NUMT=['num_full','num_pad','num_range','num_set','bool'];
+const esc=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),mon=t=>addD(t,-wd(t));
+const nn=a=>a.filter(x=>x!==null),mean=a=>a.reduce((p,q)=>p+q,0)/a.length,sd=a=>{const m=mean(a);return Math.sqrt(a.reduce((p,q)=>p+(q-m)**2,0)/a.length)},f=x=>x==null||isNaN(x)?'—':(Math.abs(x)>=100?x.toFixed(1):Math.abs(x)>=1?x.toFixed(2):x.toFixed(3)),sg=x=>x>0?'+':'';
+let SER=[],sel=new Set(),tab='pred',ch=[],TXT=[],PRED=[],GOALS=[],REP={},MEMO={};
+const mk=(id,name,src,pairs)=>{const m=new Map(pairs);return{id,name,src,m,n:m.size,last:[...m.keys()].sort().pop()}};
+
+function special(rows){const mp=new Map(rows.map(r=>[r.date,r.value])),a4=Math.atan(4),g1=[],g2=[];let Tp=0,Bg=0,i=0;for(let s=rows[0].date;s<=T();s=addD(s,1),i++){const Tg=i+1,v=mp.get(s);if(v!==undefined)Tp+=v;else Bg++;const num=2843+4*(Tp+(Tg-Bg))+Bg*.5,nd=num/365,ab=Math.abs(nd/(4*((990+Tg)/365))),r=100*Math.sign(nd)*(Math.pow(ab,1.62)/(1+Math.abs(Math.pow(ab,.62)-1))),x=(990+Tg)/365;if(v===undefined)continue;g1.push([s,r]);g2.push([s,12*(-(x*Math.sin(a4))+nd*Math.cos(a4))])}return{g1,g2}}
+
+async function load(){try{const g=n=>db.collection(n).get(),[a,b,c,d]=await Promise.all(['cumulative_daily_data','log_vars','log_entries','log_tasks'].map(g));SER=[];TXT=[];
+const rows=[];a.forEach(x=>{const o=x.data();if(typeof o.value==='number')rows.push(o)});rows.sort((p,q)=>p.date<q.date?-1:1);
+if(rows.length){SER.push(mk('cd','Günlük puan (A++/B/C)','Ana menü',rows.map(r=>[r.date,r.value])));let cs=0;SER.push(mk('cs','Kümülatif toplam','Ana menü',rows.map(r=>[r.date,cs+=r.value])));const sp=special(rows);SER.push(mk('g2','Grafik 2 değeri (a)','Ana menü',sp.g2),mk('g1','Grafik 1 değeri','Ana menü',sp.g1));}
+const vars=new Map(),per=new Map(),tx=new Map();b.forEach(x=>{const o=x.data();vars.set(o.id,o)});
+const addTo=(m,id,k,v)=>{if(!m.has(id))m.set(id,[]);m.get(id).push([k,v])};
+c.forEach(x=>{const e=x.data(),v=vars.get(e.vid);if(!v||!e.done)return;let val=e.value;const k=e.fr==='monthly'?e.key+'-01':e.key;
+if(typeof val==='string'){TXT.push({d:e.key,src:v.name,t:val});if(v.type!=='buttons')addTo(tx,e.vid,k,val.trim().split(/\s+/).filter(Boolean).length);return}
+if(Array.isArray(val)){TXT.push({d:e.key,src:v.name,t:val.join(', ')});addTo(tx,e.vid,k,val.length);return}
+if(typeof val==='boolean')val=val?1:0;if(typeof val!=='number'||isNaN(val))return;addTo(per,e.vid,k,val)});
+per.forEach((p,id)=>{const v=vars.get(id);if(!NUMT.includes(v.type))return;SER.push(mk('v_'+id,v.name+(v.active===false?' (silinmiş)':''),'Detaylar'+(v.type==='bool'?', evet/hayır':v.freq==='weekly'?', haftalık':v.freq==='monthly'?', aylık':''),p))});
+tx.forEach((p,id)=>{const v=vars.get(id);SER.push(mk('w_'+id,v.name+(v.type==='buttons'?' (seçilen sayısı)':' (kelime sayısı)'),'Detaylar, metin',p))});
+const tc=new Map();d.forEach(x=>{const k=x.data();TXT.push({d:k.scale==='day'?k.key:(k.start||k.key),src:'Görev',t:k.text+(k.note?' — '+k.note:'')});if(k.status!=='done'&&k.status!=='partial')return;const dt=k.scale==='day'?k.key:k.rday;if(dt)tc.set(dt,(tc.get(dt)||0)+1)});
+if(tc.size){const ks=[...tc.keys()].sort(),pr=[];for(let s=ks[0];s<=T();s=addD(s,1))pr.push([s,tc.get(s)||0]);SER.push(mk('tk','Tamamlanan görev sayısı / gün','Görevler',pr))}
+SER=SER.filter(s=>s.n>0).sort((p,q)=>q.n-p.n);SER.slice(0,5).forEach(s=>sel.add(s.id));await loadPred();await loadGoals();drawList();drawGoals();$('st').textContent=`${SER.length} sayısal değişken bulundu. Bugün: ${T()}`}catch(e){console.error(e);$('st').textContent='Veri okunamadı: '+e.message+' (Firestore okuma izni gerekir).'}}
+async function loadPred(){try{const s=await db.collection('analiz_tahmin').get();PRED=[];s.forEach(d=>PRED.push(d.data()))}catch(e){PRED=[]}}
+async function loadGoals(){try{const s=await db.collection('analiz_hedef').get();GOALS=[];s.forEach(d=>GOALS.push(d.data()))}catch(e){GOALS=[]}}
+function drawList(){$('vl').innerHTML=SER.map(s=>`<label class="vi"><input type="checkbox" ${sel.has(s.id)?'checked':''} onchange="tgSel('${s.id}')"><span>${esc(s.name)}<small>${s.n} girdi · ${s.src} · son: ${s.last}</small></span></label>`).join('')||'<div class="vi">Girdi bulunamadı.</div>';fillTg()}
+function tgSel(id){sel.has(id)?sel.delete(id):sel.add(id);fillTg()}
+function pick(m){sel=new Set((m==='all'?SER:m==='top'?SER.slice(0,5):[]).map(s=>s.id));drawList()}
+function fillTg(){const p=$('tg').value;$('tg').innerHTML=SER.filter(s=>sel.has(s.id)).map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('');if(p&&sel.has(p))$('tg').value=p;$('cnt').textContent=`(${sel.size} seçili)`}
+const tIdx=G=>G.vs.findIndex(s=>s.id===$('tg').value);
+function tabTo(t){tab=t;['pred','patt','dev','rel'].forEach(k=>$('t-'+k).classList.toggle('on',k===t));['w-md','w-lg','w-lm','w-wk','w-kd'].forEach(i=>$(i).style.display=t==='pred'?'':'none');$('out').innerHTML='';$('fc').innerHTML=''}
+function drawGoals(){$('gs').innerHTML=SER.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('');$('gl').innerHTML=GOALS.map(g=>{const s=SER.find(x=>x.id===g.sid);if(!s)return'';const e=[...s.m].sort((a,b)=>a[0]<b[0]?-1:1).map(x=>x[1]),ok=v=>g.op==='>='?v>=g.val:v<=g.val;let cur=0;for(let i=e.length-1;i>=0&&ok(e[i]);i--)cur++;let best=0,r=0;e.forEach(v=>{r=ok(v)?r+1:0;best=Math.max(best,r)});const l=e.slice(-30),rate=l.length?l.filter(ok).length/l.length*100:0;return `<div style="font-size:13px;margin-top:8px"><b>${esc(s.name)} ${g.op==='>='?'≥':'≤'} ${g.val}</b><br>Şu an <b>${cur}</b> girdi serisi · en uzun ${best} · son ${l.length} girdide %${rate.toFixed(0)} <button onclick="delGoal('${g.id}')" style="padding:2px 8px;margin-left:6px">Sil</button></div>`}).join('')||'<div class="note">Henüz hedef yok.</div>'}
+async function addGoal(){const v=parseFloat($('gv').value);if(isNaN(v)||!$('gs').value)return alert('Değişken seç ve bir sayı gir.');const g={id:'g'+Date.now().toString(36),sid:$('gs').value,op:$('go').value==='≥'?'>=':'<=',val:v};try{await db.collection('analiz_hedef').doc(g.id).set(g);GOALS.push(g);drawGoals()}catch(e){alert('Kayıt hatası (Firestore yazma izni gerekir).')}}
+async function delGoal(id){try{await db.collection('analiz_hedef').doc(id).delete();GOALS=GOALS.filter(g=>g.id!==id);drawGoals()}catch(e){alert('Silme hatası')}}
+function addKw(){const ws=$('kw').value.split(',').map(x=>x.trim().toLocaleLowerCase('tr')).filter(Boolean),ds=TXT.map(o=>o.d).filter(x=>x.length===10).sort();if(!ws.length)return;if(!ds.length)return alert('Metin girdisi yok.');ws.forEach(w=>{const c=new Map();TXT.forEach(o=>{if(o.d.length===10&&o.t.toLocaleLowerCase('tr').includes(w))c.set(o.d,(c.get(o.d)||0)+1)});const pr=[];for(let s=ds[0];s<=T();s=addD(s,1))pr.push([s,c.get(s)||0]);const id='kw_'+w;if(!SER.find(x=>x.id===id)){SER.push(mk(id,`"${w}" geçen metin sayısı`,'Anahtar kelime',pr));sel.add(id)}});SER.sort((p,q)=>q.n-p.n);drawList();drawGoals();$('kw').value=''}
+function search(){const q=$('q').value.trim().toLocaleLowerCase('tr');if(q.length<2){$('qr').innerHTML='';return}const r=TXT.filter(o=>o.t.toLocaleLowerCase('tr').includes(q)).sort((a,b)=>a.d<b.d?1:-1).slice(0,40);$('qr').innerHTML=r.map(o=>`<div style="font-size:13px;margin-top:6px"><span class="note">${o.d} · ${esc(o.src)}</span><br>${esc(o.t.slice(0,160))}</div>`).join('')||'<div class="note">Sonuç yok.</div>'}
+function dl(n,m,t){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:m}));a.download=n;document.body.appendChild(a);a.click();a.remove()}
+async function exp(fmt){const p=prompt('Şifre:');if(p===null)return;if(p!=='00001234'){alert('Şifre yanlış.');return}const st=T();try{
+if(fmt==='txt'){dl(`analiz-raporu-${st}.txt`,'text/plain;charset=utf-8',Object.entries(REP).map(([k,v])=>`=== ${k} ===\n${v.metin||JSON.stringify(v)}`).join('\n\n')||'Henüz analiz çalıştırılmadı.');return}
+if(fmt==='csv'){let mn='9999';SER.forEach(x=>x.m.forEach((_,k)=>{if(k<mn)mn=k}));const q=x=>'"'+String(x).replace(/"/g,'""')+'"',L=[['Tarih',...SER.map(x=>q(x.name))].join(',')];for(let s=mn;s<=T();s=addD(s,1))L.push([s,...SER.map(x=>x.m.has(s)?x.m.get(s):'')].join(','));dl(`gunluk-tablo-${st}.csv`,'text/csv;charset=utf-8','\ufeff'+L.join('\n'));return}
+const cols={};for(const n of ['cumulative_daily_data','log_vars','log_entries','log_tasks','analiz_tahmin','analiz_hedef']){const q=await db.collection(n).get();cols[n]=[];q.forEach(d=>cols[n].push({_id:d.id,...d.data()}))}
+dl(`kumulatif-veri-yedek-${st}.json`,'application/json',JSON.stringify({olusturma:new Date().toISOString(),koleksiyonlar:cols,seriler:SER.map(x=>({id:x.id,ad:x.name,kaynak:x.src,veri:[...x.m].sort((a,b)=>a[0]<b[0]?-1:1)})),analiz_sonuclari:REP,hedefler:GOALS},null,1))}catch(e){alert('Dışa aktarma hatası: '+e.message)}}
+const killCh=()=>{ch.forEach(c=>c.destroy());ch=[]},msg=t=>{$('out').innerHTML=`<div class="card">${t}</div>`};
+
+function grid(vs,step){step=step||1;let first='9999-99-99';vs.forEach(s=>{for(const k of s.m.keys())if(k<first)first=k});const days=[];if(step===7){for(let s=mon(first);s<=mon(T());s=addD(s,7))days.push(s)}else for(let s=first;s<=T();s=addD(s,1))days.push(s);
+const vals=vs.map(s=>days.map(d=>{if(step===1)return s.m.has(d)?s.m.get(d):null;const w=[];for(let k=0;k<7;k++){const x=addD(d,k);if(s.m.has(x))w.push(s.m.get(x))}return w.length?mean(w):null}));return{days,vals,names:vs.map(s=>s.name),vs,step}}
+function corr(a,b,lag,min){const x=[],y=[];for(let t=lag;t<b.length;t++){const p=a[t-lag],q=b[t];if(p!==null&&q!==null){x.push(p);y.push(q)}}if(x.length<(min||8))return null;const mx=mean(x),my=mean(y);let xy=0,xx=0,yy=0;for(let i=0;i<x.length;i++){xy+=(x[i]-mx)*(y[i]-my);xx+=(x[i]-mx)**2;yy+=(y[i]-my)**2}return xx&&yy?{r:xy/Math.sqrt(xx*yy),n:x.length}:null}
+function solve(A,b){const n=b.length;for(let i=0;i<n;i++){let m=i;for(let r=i+1;r<n;r++)if(Math.abs(A[r][i])>Math.abs(A[m][i]))m=r;[A[i],A[m]]=[A[m],A[i]];[b[i],b[m]]=[b[m],b[i]];const d=A[i][i]||1e-9;for(let r=i+1;r<n;r++){const q=A[r][i]/d;for(let c=i;c<n;c++)A[r][c]-=q*A[i][c];b[r]-=q*b[i]}}const x=Array(n).fill(0);for(let i=n-1;i>=0;i--){let s=b[i];for(let c=i+1;c<n;c++)s-=A[i][c]*x[c];x[i]=s/(A[i][i]||1e-9)}return x}
+function fit(X,y,lam){const n=X.length,p=X[0].length,mu=[],s=[];for(let j=0;j<p;j++){const c=X.map(r=>r[j]);mu[j]=mean(c);s[j]=sd(c)||1}const my=mean(y),A=[],b=[];for(let i=0;i<p;i++){A.push(Array(p).fill(0));b.push(0)}for(let k=0;k<n;k++){const z=X[k].map((v,j)=>(v-mu[j])/s[j]),yy=y[k]-my;for(let i=0;i<p;i++){b[i]+=z[i]*yy;for(let j=0;j<p;j++)A[i][j]+=z[i]*z[j]}}for(let i=0;i<p;i++)A[i][i]+=lam;const w=solve(A,b);return{w,pred:x=>my+x.reduce((t,v,j)=>t+w[j]*(v-mu[j])/s[j],0)}}
+
+function build(G,ti,cfg){const{days,vals,names}=G,n=days.length,y0=vals[ti],F=[];cfg.fi.forEach(i=>{for(let l=1;l<=cfg.L;l++)F.push({n:names[i],i,l})});if(cfg.wk&&G.step===1)for(let d=0;d<6;d++)F.push({n:'Hafta günü etkisi',d});
+const fm=F.map(q=>q.i!==undefined?mean(nn(vals[q.i])):0),miss=[],row=(t,V,rec)=>{V=V||vals;const L=V[0].length;return F.map((q,j)=>{if(q.i===undefined)return wd(addD(days[0],t))===q.d?1:0;const k=t-q.l,v=k>=0&&k<L?V[q.i][k]:null;if(v===null||v===undefined){if(rec)miss.push(q.n);return fm[j]}return v})};
+const X=[],y=[],ts=[];for(let t=1;t<n;t++)if(y0[t]!==null){X.push(row(t));y.push(y0[t]);ts.push(t)}return{F,X,y,ts,row,miss}}
+function gbm(X,y){const n=X.length,p=X[0].length,R=40,lr=.15,base=mean(y),res=y.map(v=>v-base),S=[],w=Array(p).fill(0),a=Array(p).fill(0);for(let r=0;r<R;r++){let b=null;for(let j=0;j<p;j++){const u=[...new Set(X.map(q=>q[j]))].sort((s,t)=>s-t);if(u.length<2)continue;const th=u.length<=9?u.slice(0,-1).map((v,i)=>(v+u[i+1])/2):[1,2,3,4,5,6,7,8].map(k=>u[Math.floor(k*u.length/9)]);th.forEach(t=>{let sl=0,nl=0,sr=0;for(let i=0;i<n;i++)if(X[i][j]<=t){sl+=res[i];nl++}else sr+=res[i];const nr=n-nl;if(nl<3||nr<3)return;const ml=sl/nl,mr=sr/nr,g=nl*ml*ml+nr*mr*mr;if(!b||g>b.g)b={j,t,ml,mr,g}})}if(!b)break;S.push(b);a[b.j]+=b.g;w[b.j]+=Math.sign(b.mr-b.ml)*b.g;for(let i=0;i<n;i++)res[i]-=lr*(X[i][b.j]<=b.t?b.ml:b.mr)}return{w,a,pred:x=>base+S.reduce((t,s)=>t+lr*(x[s.j]<=s.t?s.ml:s.mr),0)}}
+const train=(c,X,y)=>c.kind==='gbm'?gbm(X,y):fit(X,y,c.lam);
+function tune(G,ti,all){const cs=[],seen=new Set(),add=c=>{const k=JSON.stringify([c.kind,c.L,c.wk,c.fi,c.lam]);if(!seen.has(k)){seen.add(k);cs.push(c)}};[1,2,3,7].forEach(L=>(G.step===7?[false]:[true,false]).forEach(wk=>[all,[ti]].forEach(fi=>{[1,30,200].forEach(lam=>add({kind:'ridge',L,wk,fi,lam}));if(L<=3)add({kind:'gbm',L,wk,fi,lam:0})})));
+const res=[];cs.forEach(c=>{const B=build(G,ti,c),m=B.y.length,lim=Math.floor(m*.75),h=Math.floor(lim*.15);if(lim<24||h<3)return;let e=0,bm=0;for(let q=0;q<3;q++){const a=lim-h*(3-q),Mo=train(c,B.X.slice(0,a),B.y.slice(0,a)),my=mean(B.y.slice(0,a));for(let i=a;i<a+h;i++){e+=Math.abs(B.y[i]-Mo.pred(B.X[i]));bm+=Math.abs(B.y[i]-my)}}res.push({cfg:c,mae:e/(3*h),base:bm/(3*h)})});
+if(!res.length)return null;res.sort((a,b)=>a.mae-b.mae);return{best:res[0].cfg,top:res.slice(0,5),base:res[0].base,tried:res.length}}
+function tuneM(G,ti,all){const key=[...sel].join()+'|'+ti+'|'+G.step+'|'+G.days.length;if(!(key in MEMO))MEMO[key]=tune(G,ti,all);return MEMO[key]}
+function runModel(G,ti,cfg){const B=build(G,ti,cfg),{X,y,ts,row}=B,m=y.length,y0=G.vals[ti],n=G.days.length;if(m<20)return{err:`Hedefte yalnızca ${m} kullanılabilir dönem var. Güvenilir model için en az 20 gerekir.`};
+const k=Math.floor(m*.75),M1=train(cfg,X.slice(0,k),y.slice(0,k)),my=mean(y.slice(0,k)),tp=new Map();let ae=0,se=0,sst=0,bm=0,bp=0,np=0;
+for(let i=k;i<m;i++){const p=M1.pred(X[i]);tp.set(ts[i],p);const e=y[i]-p;ae+=Math.abs(e);se+=e*e;sst+=(y[i]-my)**2;bm+=Math.abs(y[i]-my);const pv=y0[ts[i]-1];if(pv!==null){bp+=Math.abs(y[i]-pv);np++}}
+const q=m-k,M=train(cfg,X,y),lo=Math.min(...y),hi=Math.max(...y),pred=Math.min(hi,Math.max(lo,M.pred(row(n,null,true)))),imp=new Map();B.F.forEach((c,j)=>{const o=imp.get(c.n)||{a:0,s:0};o.a+=M.a?M.a[j]:Math.abs(M.w[j]);o.s+=M.w[j];imp.set(c.n,o)});
+const tot=[...imp.values()].reduce((p,o)=>p+o.a,0)||1;
+return{pred,mae:ae/q,rmse:Math.sqrt(se/q),r2:1-se/(sst||1),base:bm/q,pers:np?bp/np:null,m,k,q,imp:[...imp].map(([a,o])=>({n:a,p:100*o.a/tot,s:o.s})).sort((a,b)=>b.p-a.p),miss:[...new Set(B.miss)],tp,last:nn(y0).pop(),p:B.F.length,lo,hi}}
+function backtest(G,ti,cfg,H){const B=build(G,ti,cfg),m=B.y.length,r=[],st=Math.max(24,m-H);let M=null;for(let i=st;i<m;i++){if((i-st)%7===0)M=train(cfg,B.X.slice(0,i),B.y.slice(0,i));const t=B.ts[i];r.push({d:G.days[t],p:M.pred(B.X[i]),a:B.y[i],pv:G.vals[ti][t-1]})}return r}
+function forecast(G,ti,cfg){const H=G.step===7?4:14,n=G.days.length,V=G.vals.map(v=>v.concat(Array(H).fill(null)));
+G.vals.forEach((v,i)=>{if(i===ti)return;const c={kind:'ridge',L:3,wk:true,fi:[i],lam:30},B=build(G,i,c);if(B.y.length<20)return;const M=train(c,B.X,B.y),lo=Math.min(...B.y),hi=Math.max(...B.y);for(let h=0;h<H;h++)V[i][n+h]=Math.min(hi,Math.max(lo,M.pred(B.row(n+h,V))))});
+const B=build(G,ti,cfg),M=train(cfg,B.X,B.y),lo=Math.min(...B.y),hi=Math.max(...B.y),out=[];for(let h=0;h<H;h++){const p=Math.min(hi,Math.max(lo,M.pred(B.row(n+h,V))));V[ti][n+h]=p;out.push(p)}return out}
+function live(sid){const s=SER.find(x=>x.id===sid);if(!s)return[];return PRED.filter(p=>p.sid===sid&&p.date<T()&&s.m.has(p.date)).map(p=>({d:p.date,p:p.pred,a:s.m.get(p.date),e:s.m.get(p.date)-p.pred})).sort((a,b)=>a.d<b.d?-1:1)}
+function savePred(sid,name,date,pred,cfg,G){const o={sid,name,date,pred,cfg:{kind:cfg.kind,L:cfg.L,wk:!!cfg.wk,lam:cfg.lam,vars:cfg.fi.map(i=>G.names[i])},created:T()};db.collection('analiz_tahmin').doc(sid+'_'+date).set(o).then(()=>{const i=PRED.findIndex(p=>p.sid===sid&&p.date===date);if(i>=0)PRED[i]=o;else PRED.push(o)}).catch(()=>{})}
+const desc=(c,G)=>`${c.kind==='gbm'?'Karar ağacı topluluğu':'Ridge regresyon'} · ${c.L} ${G.step===7?'hafta':'gün'} geriye · ${c.fi.length===1?'yalnızca kendi geçmişi':c.fi.length+' değişken'}${c.wk&&G.step===1?' · hafta günü':''}${c.kind==='ridge'?' · fren '+c.lam:''}`;
+function verdict(R){return R.r2>.15&&R.mae<R.base*.95?['good','Anlamlı sinyal var']:R.r2>0?['mid','Zayıf sinyal, temkinli oku']:['bad','Öngörü gücü yok']}
+
+function renderPred(G){const mode=$('md').value,all=G.vs.map((_,i)=>i),man={kind:$('kd').value,L:+$('lg').value,wk:$('wk').checked,lam:+$('lm').value},u=G.step===7?'hafta':'gün',tom=G.step===7?addD(G.days[G.days.length-1],7):addD(T(),1);
+if(mode==='each'){if(all.length>25)return msg('Her biri için tahmin en fazla 25 değişkenle çalışır. Seçimi azalt.');let h=`<div class="card"><h2>Sonraki dönem (${tom}) için tahminler</h2><table><tr><th>Değişken</th><th>Son</th><th>Tahmin</th><th>Test hatası</th><th>Güç</th></tr>`;all.forEach(i=>{const R=runModel(G,i,{...man,fi:all});if(R.err){h+=`<tr><td>${esc(G.names[i])}</td><td colspan="4" class="note">Veri az</td></tr>`;return}const v=verdict(R);h+=`<tr><td>${esc(G.names[i])}</td><td>${f(R.last)}</td><td><b>${f(R.pred)}</b></td><td>${f(R.mae)}<br><span class="note">ort. tahmin: ${f(R.base)}</span></td><td><span class="tag ${v[0]}">${v[1]}</span></td></tr>`});$('out').innerHTML=h+`</table><div class="note">Test hatası, verinin son %25'lik kısmındaki ortalama sapmadır. Güçlü olmayan tahminleri ciddiye alma.</div></div>`;return}
+const ti=tIdx(G);if(ti<0)return msg('Hedef değişkeni seç.');let cfg,tn=null;if(mode==='auto'){tn=tuneM(G,ti,all);if(!tn)return msg('Otomatik ayar için hedefte en az yaklaşık 32 girdi gerekir.');cfg=tn.best}else cfg={...man,fi:mode==='self'?[ti]:all};
+const R=runModel(G,ti,cfg);if(R.err)return msg(R.err);const v=verdict(R),sid=G.vs[ti].id,lv=G.step===1?live(sid):[],bias=lv.length>=5?mean(lv.slice(-10).map(o=>o.e)):0,adj=Math.min(R.hi,Math.max(R.lo,R.pred+.5*bias)),rg=1.96*R.rmse,bt=backtest(G,ti,cfg,28),bd=bt.filter(o=>o.pv!==null&&o.p!==o.pv),dir=bd.length?bd.filter(o=>Math.sign(o.p-o.pv)===Math.sign(o.a-o.pv)).length/bd.length*100:null,warn=R.p>R.m/4?'<li>Değişken sayısı veri miktarına göre fazla; aşırı uyum riski var.</li>':'';
+if(G.step===1)savePred(sid,G.names[ti],tom,R.pred,cfg,G);
+REP.model={metin:`Hedef: ${G.names[ti]}\nTahmin (${tom}): ${f(adj)} (ham ${f(R.pred)})\nModel: ${desc(cfg,G)}\nTest MAE ${f(R.mae)}, ortalama tahmin MAE ${f(R.base)}, R2 ${f(R.r2)}\nDeğerlendirme: ${v[1]}`};
+const lvT=lv.length?`<div class="kv"><span>Sonuçlanan kayıtlı tahmin</span><b>${lv.length}</b><span>Canlı ort. hata</span><b>${f(mean(lv.map(o=>Math.abs(o.e))))}</b><span>Ortalama sapma</span><b>${sg(bias)}${f(bias)}</b></div>${lv.slice(-5).reverse().map(o=>`<div class="note">${o.d}: tahmin ${f(o.p)} · gerçek ${f(o.a)}</div>`).join('')}`:'<div class="note">Henüz sonuçlanmış kayıtlı tahmin yok. Her analizde sonraki dönemin tahmini kaydedilir, ertesi gün gerçek değerle karşılaştırılır ve sistematik sapma otomatik düzeltilir.</div>';
+$('out').innerHTML=`<div class="card"><h2>${esc(G.names[ti])}: sonraki dönem (${tom})</h2><div class="big">${f(adj)}</div><div class="note">Yaklaşık %95 aralık: ${f(adj-rg)} ile ${f(adj+rg)}${bias&&lv.length>=5?` · ham model ${f(R.pred)}, kendi geçmiş hatandan düzeltildi`:''}</div><p style="margin-top:8px"><span class="tag ${v[0]}">${v[1]}</span></p>
+<div class="kv"><span>Son değer</span><b>${f(R.last)}</b><span>Test ort. hata (MAE)</span><b>${f(R.mae)}</b><span>Hep ortalamayı tahmin etsen</span><b>${f(R.base)}</b><span>Öncekini tekrar etsen</span><b>${f(R.pers)}</b><span>R² (testte)</span><b>${f(R.r2)}</b><span>Kullanılan dönem</span><b>${R.m} (eğitim ${R.k}, test ${R.q})</b></div>
+<div class="note">Model: ${desc(cfg,G)}</div><ul class="pt">${warn}${R.miss.length?`<li>Son dönemde girilmemiş, ortalamayla dolduruldu: ${R.miss.map(esc).join(', ')}</li>`:''}</ul></div>
+${tn?`<div class="card"><h2>Model kendini nasıl ayarladı</h2><div class="note">${tn.tried} ayar, verinin ilk %75'inde 3 ileri doğrulamayla denendi. Son %25 hiç kullanılmadı, yukarıdaki test sonuçları bu yüzden dürüsttür. En iyi 5:</div><table>${tn.top.map((o,i)=>`<tr><td>${i+1}</td><td>${desc(o.cfg,G)}</td><td>${f(o.mae)}</td></tr>`).join('')}</table><div class="note">Ortalamayı tahmin etmenin doğrulama hatası: ${f(tn.base)}. Her yeni girdiyle yeniden ayarlanır.</div></div>`:''}
+<div class="card"><h2>Canlı performans (kayıtlı tahminler)</h2>${lvT}</div>
+<div class="card"><h2>Geriye dönük test (son ${bt.length} ${u})</h2><div class="kv"><span>Ortalama hata</span><b>${f(mean(bt.map(o=>Math.abs(o.a-o.p))))}</b><span>Yön doğruluğu</span><b>${dir===null?'—':'%'+dir.toFixed(0)}</b></div><details><summary>Tek tek göster</summary><table><tr><th>Tarih</th><th>Tahmin</th><th>Gerçek</th><th>Hata</th></tr>${bt.slice().reverse().map(o=>`<tr><td>${o.d.slice(5)}</td><td>${f(o.p)}</td><td>${f(o.a)}</td><td>${sg(o.a-o.p)}${f(o.a-o.p)}</td></tr>`).join('')}</table></details><div class="note">Her satırda model yalnızca o günden önceki veriyle (haftalık yenilenerek) eğitildi.</div></div>
+<div class="card"><h2>Tahmini en çok etkileyenler</h2>${R.imp.slice(0,10).map(o=>`<div style="font-size:13px">${esc(o.n)} <b>${o.s>=0?'artırıcı':'azaltıcı'}</b> · %${o.p.toFixed(0)}</div><div class="bar"><i style="width:${o.p}%"></i></div>`).join('')}<div class="note">Nedensellik değil, birlikte değişim gösterir.</div></div>
+<div class="card"><h2>Gerçek ve test dönemi tahmini</h2><div class="ch"><canvas id="c1"></canvas></div></div>`;
+const n=G.days.length,s0=Math.max(0,n-90),lb=G.days.slice(s0).map(d=>d.slice(5)).concat(['Sonraki']),act=G.vals[ti].slice(s0).concat([null]),pr=G.days.slice(s0).map((_,j)=>R.tp.has(s0+j)?R.tp.get(s0+j):null).concat([adj]);
+ch.push(new Chart($('c1'),{type:'line',data:{labels:lb,datasets:[{label:'Gerçek',data:act,borderColor:'#17212b',pointRadius:0,borderWidth:2,spanGaps:true},{label:'Model',data:pr,borderColor:'#0f6b66',borderDash:[5,3],pointRadius:j=>j.dataIndex===lb.length-1?6:0,borderWidth:2,spanGaps:true}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:true}},scales:{x:{ticks:{maxTicksLimit:8}}}}}))}
+
+function pat(G,i){const v=G.vals[i],d=G.days,n=d.length,xs=[];v.forEach((x,t)=>{if(x!==null)xs.push([t,x])});const a=xs.map(p=>p[1]);if(a.length<8)return{err:1};const mu=mean(a),s=sd(a)||1e-9,
+sl=p=>{if(p.length<6)return null;const mt=mean(p.map(q=>q[0])),my=mean(p.map(q=>q[1]));let xy=0,xx=0;p.forEach(q=>{xy+=(q[0]-mt)*(q[1]-my);xx+=(q[0]-mt)**2});return xx?xy/xx:null},rec=xs.filter(p=>p[0]>=n-30),r7=xs.filter(p=>p[0]>=n-7).map(p=>p[1]),l14=xs.filter(p=>p[0]>=n-14).map(p=>p[1]),g=[0,1,2,3,4,5,6].map(()=>[]);if(G.step===1)xs.forEach(p=>g[wd(addD(d[0],p[0]))].push(p[1]));
+const wm=g.map(x=>x.length?mean(x):null);let ssb=0;g.forEach(x=>{if(x.length)ssb+=x.length*(mean(x)-mu)**2});const sst=a.reduce((p,q)=>p+(q-mu)**2,0),acf=[];for(let l=1;l<=Math.min(21,Math.max(2,Math.floor(a.length/3)));l++){const c=corr(v,v,l,8);acf.push(c?c.r:null)}
+let bl=null,br=0;acf.forEach((r,j)=>{if(j>=1&&r!==null&&r>br){br=r;bl=j+1}});let st=0;const sd0=a[a.length-1]>=mu?1:-1;for(let j=a.length-1;j>=0&&(a[j]>=mu?1:-1)===sd0;j--)st++;
+return{n:a.length,mu,s,last:a[a.length-1],lastD:d[xs[xs.length-1][0]],m7:r7.length?mean(r7):null,m30:rec.length?mean(rec.map(p=>p[1])):null,tr:sl(rec),wm,eta:a.length>=28&&G.step===1?ssb/(sst||1):null,acf,per:br>=Math.max(.15,2/Math.sqrt(a.length))?{l:bl,r:br}:null,st,dir:sd0,vol:l14.length>=5?sd(l14)/s:null}}
+function renderPatt(G){const fi=tIdx(G);let h='';G.vs.forEach((x,i)=>{const p=pat(G,i);if(p.err){h+=`<div class="card"><h3>${G.names[i]}</h3><div class="note">Analiz için en az 8 girdi gerekir.</div></div>`;return}
+const tr=p.tr===null?null:p.tr*30/p.s,wmv=p.wm.map((q,j)=>[q,j]).filter(q=>q[0]!==null).sort((a,b)=>b[0]-a[0]);const L=[];
+L.push(`Son değer <b>${f(p.last)}</b> (${p.lastD}). Genel ort. ${f(p.mu)}, son 7 girdi ort. ${f(p.m7)}, son 30 gün ort. ${f(p.m30)}.`);
+L.push(tr===null?'Trend için son 30 günde yeterli girdi yok.':Math.abs(tr)<.3?'Son 30 günde belirgin yön yok, yatay seyrediyor.':`Son 30 günde <b>${tr>0?'yükseliş':'düşüş'}</b> trendi (günlük ${sg(p.tr)}${f(p.tr)}).`);
+L.push(p.eta===null?'Hafta günü etkisi için henüz yeterli girdi yok (en az 28).':p.eta>=.1&&wmv.length>1?`Hafta günü etkisi var: en yüksek <b>${WD[wmv[0][1]]}</b> (${f(wmv[0][0])}), en düşük <b>${WD[wmv[wmv.length-1][1]]}</b> (${f(wmv[wmv.length-1][0])}).`:'Belirgin bir hafta günü etkisi görünmüyor.');
+L.push(p.per?`Yaklaşık <b>${p.per.l} günlük</b> bir ritim olabilir (benzerlik r=${f(p.per.r)}).`:'Belirgin bir tekrar eden döngü bulunamadı.');
+const l1=p.acf[0];if(l1!==null)L.push(l1>.3?`Dünkü değer bugünü güçlü etkiliyor (kalıcılık r=${f(l1)}).`:l1<-.3?`Bir gün yüksek, ertesi gün düşük eğilimi var (r=${f(l1)}).`:`Dünkü değerin bugüne etkisi zayıf (r=${f(l1)}).`);
+L.push(`Son ${p.st} girdi üst üste ortalamanın ${p.dir>0?'üstünde':'altında'}.`+(p.vol!==null?` Son 14 günün oynaklığı genele göre ${p.vol>1.3?'yüksek':p.vol<.7?'düşük':'normal'}.`:''));
+h+=`<div class="card"><h3>${G.names[i]} <span class="note">${p.n} girdi</span></h3><ul class="pt">${L.map(t=>`<li>${t}</li>`).join('')}</ul></div>`});
+$('out').innerHTML=h+(fi>=0?`<div class="card"><h2>${G.names[fi]}: seri ve 7 günlük ortalama</h2><div class="ch"><canvas id="c1"></canvas></div><h2>Hafta günü ortalamaları</h2><div class="ch"><canvas id="c2"></canvas></div><h2>Kendiyle benzerlik (gecikme, gün)</h2><div class="ch"><canvas id="c3"></canvas></div></div>`:'');
+if(fi<0)return;const p=pat(G,fi);if(p.err)return;const n=G.days.length,s0=Math.max(0,n-120),v=G.vals[fi],ma=v.map((_,t)=>{const w=nn(v.slice(Math.max(0,t-6),t+1));return t>=s0&&w.length>=3?mean(w):null}),O={responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}}};
+ch.push(new Chart($('c1'),{type:'line',data:{labels:G.days.slice(s0).map(d=>d.slice(5)),datasets:[{data:v.slice(s0),borderColor:'#aab3bd',pointRadius:2,borderWidth:1,spanGaps:true},{data:ma.slice(s0),borderColor:'#0f6b66',pointRadius:0,borderWidth:3,spanGaps:true}]},options:{...O,scales:{x:{ticks:{maxTicksLimit:8}}}}}));
+ch.push(new Chart($('c2'),{type:'bar',data:{labels:WD,datasets:[{data:p.wm,backgroundColor:'#0f6b66'}]},options:O}));
+ch.push(new Chart($('c3'),{type:'bar',data:{labels:p.acf.map((_,j)=>j+1),datasets:[{data:p.acf,backgroundColor:p.acf.map(r=>r>=0?'#0f6b66':'#b4530a')}]},options:{...O,scales:{y:{min:-1,max:1}}}}))}
+
+function renderRel(G){if(G.vs.length<2)return msg('İlişki analizi için en az 2 değişken seç.');const idx=G.vs.map((_,i)=>i).slice(0,12),R=[],u=G.step===7?'hafta':'gün';idx.forEach(i=>idx.forEach(j=>{if(i===j)return;let b=null;for(let l=i<j?0:1;l<=7;l++){const c=corr(G.vals[i],G.vals[j],l,15);if(c&&(!b||Math.abs(c.r)>Math.abs(b.r)))b={a:i,b:j,l,...c}}if(b)R.push(b)}));R.sort((p,q)=>Math.abs(q.r)-Math.abs(p.r));
+$('out').innerHTML=`<div class="card"><h2>En güçlü ilişkiler (0-7 ${u} gecikme taraması)</h2>${R.slice(0,15).map(o=>`<div style="font-size:13px;margin-top:8px">${esc(G.names[o.a])} ${o.l?`(${o.l} ${u} önce)`:'(aynı '+u+')'} ↔ ${esc(G.names[o.b])} <b>${o.r>=0?'aynı yönde':'ters yönde'}</b> · r=${f(o.r)} · ${o.n} gözlem</div><div class="bar"><i style="width:${Math.abs(o.r)*100}%;background:${o.r>=0?'#0f6b66':'#b4530a'}"></i></div>`).join('')||'<div class="note">Ortak girdisi yeterli (en az 15) değişken çifti yok.</div>'}<div class="note">${G.vs.length>12?'En çok girdili ilk 12 değişken kullanıldı. ':''}Çok sayıda gecikme denendiği için en iyi sonuç kısmen tesadüf olabilir. Güçlü ilişki neden-sonuç anlamına gelmez.</div></div>`}
+function renderDev(G){const an=[],stat=G.vals.map(v=>{const a=nn(v);return a.length>=15?{mu:mean(a),s:sd(a)||1e-9}:null});G.vals.forEach((v,i)=>{if(!stat[i])return;v.forEach((x,t)=>{if(x!==null&&Math.abs((x-stat[i].mu)/stat[i].s)>=2.5)an.push({i,t,z:(x-stat[i].mu)/stat[i].s})})});an.sort((a,b)=>b.t-a.t);
+let h=`<div class="card"><h2>Sapma günleri</h2>${an.slice(0,12).map(o=>{const ot=G.vals.map((v,j)=>j!==o.i&&v[o.t]!==null&&stat[j]?{j,z:(v[o.t]-stat[j].mu)/stat[j].s}:null).filter(q=>q&&Math.abs(q.z)>=1).sort((a,b)=>Math.abs(b.z)-Math.abs(a.z)).slice(0,3);return `<div style="font-size:13px;margin-top:8px"><b>${G.days[o.t]}</b> · ${esc(G.names[o.i])} ${f(G.vals[o.i][o.t])} (${sg(o.z)}${o.z.toFixed(1)} sapma)${ot.length?'<br><span class="note">Aynı dönemde: '+ot.map(q=>`${esc(G.names[q.j])} ${sg(q.z)}${q.z.toFixed(1)}`).join(', ')+'</span>':''}</div>`}).join('')||'<div class="note">Belirgin sapma yok (değişken başına en az 15 girdi gerekir).</div>'}</div>`;
+const ti=tIdx(G);if(ti>=0){const ys=G.vals[ti].map((v,t)=>[v,t]).filter(p=>p[0]!==null).sort((a,b)=>a[0]-b[0]),q=Math.floor(ys.length/4);if(q>=4){const lo=ys.slice(0,q).map(p=>p[1]),hi=ys.slice(-q).map(p=>p[1]),R=[];G.vals.forEach((v,j)=>{if(j===ti||!stat[j])return;const ah=nn(hi.map(t=>v[t])),al=nn(lo.map(t=>v[t]));if(ah.length>=4&&al.length>=4)R.push({j,d:(mean(ah)-mean(al))/stat[j].s,ah:mean(ah),al:mean(al)})});R.sort((a,b)=>Math.abs(b.d)-Math.abs(a.d));h+=`<div class="card"><h2>${esc(G.names[ti])}: yüksek ve düşük günler</h2><div class="note">En yüksek ve en düşük çeyrekteki ${q} günün diğer değişkenlerle karşılaştırması.</div>${R.slice(0,8).map(o=>`<div style="font-size:13px;margin-top:8px">${esc(G.names[o.j])}: yüksek günlerde <b>${f(o.ah)}</b>, düşük günlerde <b>${f(o.al)}</b> (${sg(o.d)}${o.d.toFixed(1)} sapma farkı)</div>`).join('')||'<div class="note">Karşılaştırma için ortak girdi yok.</div>'}</div>`}}
+$('out').innerHTML=h}
+function fcCard(G){const ti=tIdx(G);if(ti<0)return;const all=G.vs.map((_,i)=>i),md=$('md').value,man=tab==='pred'&&md!=='auto',cfg=man?{kind:$('kd').value,L:+$('lg').value,wk:$('wk').checked,lam:+$('lm').value,fi:md==='self'?[ti]:all}:(tuneM(G,ti,all)||{}).best,hd=`<h2>Gelecek eğilimi: ${esc(G.names[ti])}</h2>`;
+if(!cfg){$('fc').innerHTML=`<div class="card">${hd}<div class="note">Bu hedefte tahmin için yeterli veri yok.</div></div>`;return}
+const R=runModel(G,ti,cfg);if(R.err){$('fc').innerHTML=`<div class="card">${hd}<div class="note">${R.err}</div></div>`;return}
+const fc=forecast(G,ti,cfg),n=G.days.length,H=fc.length,v=verdict(R),yv=nn(G.vals[ti]),s=sd(yv)||1,b=mean(yv.slice(-7)),e=mean(fc.slice(-3)),z=(e-b)/s,dir=Math.abs(z)<.3?'yatay':z>0?'yükseliş':'düşüş',u=G.step===7?'hafta':'gün',s0=Math.max(0,n-60),lab=h=>G.step===7?addD(G.days[n-1],7*(h+1)):addD(T(),h+1),hist=G.vals[ti].slice(s0),anc=nn(hist).pop(),nul=Array(hist.length-1).fill(null),bd=(h,g)=>fc[h]+g*1.28*R.rmse*Math.sqrt(1+h*.5);
+const labels=G.days.slice(s0).map(d=>d.slice(5)).concat(fc.map((_,h)=>lab(h).slice(5)));
+REP.gelecek={metin:`Gelecek ${H} ${u} (${G.names[ti]}): ${dir}. Son ortalama ${f(b)}, ${H}. ${u} tahmini ${f(fc[H-1])}. ${v[1]}.\nDeğerler: ${fc.map((p,h)=>lab(h)+'='+f(p)).join(', ')}`};
+$('fc').innerHTML=`<div class="card">${hd}<p>Önümüzdeki ${H} ${u} için model <b>${dir}</b> eğilimi gösteriyor. Son girdi ortalaması ${f(b)}, ${H}. ${u} tahmini ${f(fc[H-1])}.</p><p style="margin-top:6px"><span class="tag ${v[0]}">${v[1]}</span></p>${v[0]==='bad'?'<div class="note">Bu hedefte model güvenilir değil. Çizgi yalnızca son davranışın uzantısıdır.</div>':''}<div class="ch"><canvas id="c9"></canvas></div><div class="note">Diğer değişkenlerin geleceği de kendi geçmişlerinden tahmin edildiği için hata uzaklaştıkça büyür. Bant kabaca %80 aralıktır.</div></div>`;
+ch.push(new Chart($('c9'),{type:'line',data:{labels,datasets:[{label:'Gerçek',data:hist.concat(Array(H).fill(null)),borderColor:'#17212b',pointRadius:0,borderWidth:2,spanGaps:true},{label:'Tahmin',data:nul.concat([anc],fc),borderColor:'#0f6b66',pointRadius:0,borderWidth:3,spanGaps:true},{label:'Alt',data:nul.concat([anc],fc.map((_,h)=>bd(h,-1))),borderColor:'#9db8b5',borderDash:[4,3],pointRadius:0,borderWidth:1,spanGaps:true},{label:'Üst',data:nul.concat([anc],fc.map((_,h)=>bd(h,1))),borderColor:'#9db8b5',borderDash:[4,3],pointRadius:0,borderWidth:1,spanGaps:true}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{ticks:{maxTicksLimit:8}}}}}))}
+async function run(){killCh();if(!sel.size)return msg('Önce yukarıdan en az bir değişken seç.');msg('Hesaplanıyor…');$('fc').innerHTML='';await new Promise(r=>setTimeout(r,30));await loadPred();const G=grid(SER.filter(s=>sel.has(s.id)),+$('sc').value);try{tab==='pred'?renderPred(G):tab==='patt'?renderPatt(G):tab==='dev'?renderDev(G):renderRel(G);fcCard(G)}catch(e){console.error(e);msg('Hesaplama hatası: '+esc(e.message))}REP[tab+'_ekran']={tarih:T(),hedef:$('tg').selectedOptions[0]?$('tg').selectedOptions[0].text:'',metin:$('out').innerText};}
+tabTo('pred');load();
+</script>
+</body>
+</html>
